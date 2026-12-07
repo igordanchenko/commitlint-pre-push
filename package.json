@@ -30,13 +30,13 @@
     "@commitlint/cli": "^19 || ^20 || ^21"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "@types/node": "26.6.11",
     "husky": "9.1.7",
-    "lint-staged": "17.6.2",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
+    "lint-staged": "17.6.3",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
     "typescript": "7.0.2"
   },
   "keywords": [
