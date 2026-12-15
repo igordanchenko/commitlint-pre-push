@@ -46,7 +46,7 @@ for each ref update:
 - **new branch** — commits not present on any remote-tracking ref (so commits
   already pushed to _any_ remote branch are never re-linted)
 - **force push** — only the replacement commits
-- **branch deletion / tag push** — nothing to lint, skipped
+- **branch deletion / tag-to-tag push** — nothing to lint, skipped
 - **multiple refs** — each ref's commits, deduplicated
 
 It then runs your project's own commitlint (your config, your version) on

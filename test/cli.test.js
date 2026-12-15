@@ -267,6 +267,48 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /no new commits to lint/);
   });
 
+  // git reports the push source as typed (e.g.
+  // `git push origin HEAD~1:refs/heads/x` sends
+  // `HEAD~1 <sha> refs/heads/x <sha>`), so the remote ref decides
+  for (const [name, localRef, remoteRef, tagArgs] of [
+    ["a revision expression to a branch", "HEAD~1", "refs/heads/feature"],
+    ["a raw sha to a branch", undefined, "refs/heads/feature"],
+    ["a lightweight tag to a branch", "refs/tags/v1.0.0", "refs/heads/release", []],
+    // the local sha is the tag object itself, which git peels to the commit
+    ["an annotated tag to a branch", "refs/tags/v1.0.0", "refs/heads/release", ["-a", "-m", "release"]],
+    ["a raw sha for Gerrit review", undefined, "refs/for/main"],
+  ]) {
+    it(`lints a push of ${name}`, async (context) => {
+      const fixture = await createFixture(context);
+      await fixture.commit("feat: initial");
+      await fixture.push("main");
+      const badSha = await fixture.commit("bad commit message");
+      await fixture.commit("feat: on top");
+      let localSha = badSha;
+      if (tagArgs) {
+        await fixture.git("tag", ...tagArgs, "v1.0.0", badSha);
+        localSha = await fixture.sha("refs/tags/v1.0.0");
+      }
+
+      const result = await fixture.run(`${localRef ?? badSha} ${localSha} ${remoteRef} ${ZERO_SHA}\n`);
+
+      assert.equal(result.status, 1, combinedOutput(result));
+      assert.match(result.stdout, /linting 1 commit\b/);
+    });
+  }
+
+  it("skips notes pushes", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.git("notes", "add", "-m", "a note");
+    const notesSha = await fixture.sha("refs/notes/commits");
+
+    const result = await fixture.run(fixture.refUpdate("refs/notes/commits", notesSha, ZERO_SHA));
+
+    assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, /no new commits to lint/);
+  });
+
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");

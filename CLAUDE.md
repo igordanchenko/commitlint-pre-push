@@ -41,9 +41,12 @@ Three source files:
 - `lib/cli.js` — everything else. The core flow in `main()`:
   1. Empty stdin (or TTY) → **dry run**: synthesize a ref update from
      HEAD/`@{upstream}` as if pushing the current branch.
-  2. Filter to branch updates only (`refs/heads/*` or `HEAD` — the latter covers
-     Gerrit-style `push HEAD:refs/for/...`); branch deletions (`ZERO_SHA` local
-     sha) and tags are skipped.
+  2. Filter to branch updates only (`isBranchUpdate()`): the remote ref is
+     `refs/heads/*` or `refs/for/*` (Gerrit), or the local ref is `refs/heads/*`
+     or `HEAD`. The remote ref matters because git reports the local ref as the
+     push source _as typed_ — `git push origin HEAD~1:main` sends `HEAD~1`, a
+     raw sha sends the sha. Branch deletions (`ZERO_SHA` local sha), tag-to-tag
+     pushes, and notes are skipped.
   3. Commit set per update: `rev-list <localSha> ^<remoteSha> --not --remotes` —
      the `--not --remotes` exclusion is what guarantees commits already
      published to _any_ remote are never re-linted (a documented core promise).
