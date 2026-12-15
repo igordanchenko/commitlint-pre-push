@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { describe, it } from "node:test";
@@ -23,6 +23,13 @@ const gitBinary = which("git") ?? "git";
 // ("unable to access '//./nul'"), so point at a real empty file instead.
 const emptyGitConfig = join(mkdtempSync(join(os.tmpdir(), "commitlint-pre-push-config-")), "gitconfig");
 writeFileSync(emptyGitConfig, "");
+
+// the commitlint every fixture runs (CI swaps in older majors)
+const commitlintMajor = Number(
+  JSON.parse(
+    readFileSync(join(projectRoot, "node_modules", "@commitlint", "cli", "package.json"), "utf8"),
+  ).version.split(".")[0],
+);
 
 const env = {
   ...process.env,
@@ -309,29 +316,43 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /no new commits to lint/);
   });
 
-  it("handles a push larger than the default 1 MiB spawn output buffer", { timeout: 120_000 }, async (context) => {
-    const fixture = await createFixture(context);
-    const baseSha = await fixture.commit("feat: initial");
-    await fixture.push("main");
+  it(
+    "handles a push larger than the default 1 MiB spawn output buffer",
+    {
+      timeout: 120_000,
+      // commitlint before 21 can't lint this many commits at once: it lints a
+      // range's commits concurrently, and its parser re-reads the angular
+      // preset's template files for every commit, so Linux runs out of file
+      // descriptors (EMFILE). commitlint 21's preset has no template files.
+      skip: commitlintMajor < 21 && "commitlint < 21 runs out of file descriptors on 26k commits",
+    },
+    async (context) => {
+      const fixture = await createFixture(context);
+      const baseSha = await fixture.commit("feat: initial");
+      await fixture.push("main");
 
-    // 26k sha lines from `rev-list` (41 bytes each) exceed spawnSync's 1 MiB
-    // default
-    const count = 26_000;
-    let stream = "";
-    for (let index = 1; index <= count; index += 1) {
-      const message = `feat: change ${index}\n`;
-      stream += `commit refs/heads/main\ncommitter Test <test@example.com> ${index} +0000\n`;
-      stream += `data ${Buffer.byteLength(message)}\n${message}`;
-      if (index === 1) stream += `from ${baseSha}\n`;
-    }
-    const imported = await run(gitBinary, ["fast-import", "--quiet", "--force"], { cwd: fixture.repo, input: stream });
-    assert.equal(imported.status, 0, combinedOutput(imported));
+      // 26k sha lines from `rev-list` (41 bytes each) exceed spawnSync's 1 MiB
+      // default
+      const count = 26_000;
+      let stream = "";
+      for (let index = 1; index <= count; index += 1) {
+        const message = `feat: change ${index}\n`;
+        stream += `commit refs/heads/main\ncommitter Test <test@example.com> ${index} +0000\n`;
+        stream += `data ${Buffer.byteLength(message)}\n${message}`;
+        if (index === 1) stream += `from ${baseSha}\n`;
+      }
+      const imported = await run(gitBinary, ["fast-import", "--quiet", "--force"], {
+        cwd: fixture.repo,
+        input: stream,
+      });
+      assert.equal(imported.status, 0, combinedOutput(imported));
 
-    const result = await fixture.run(fixture.refUpdate("refs/heads/main", await fixture.sha("main"), baseSha));
+      const result = await fixture.run(fixture.refUpdate("refs/heads/main", await fixture.sha("main"), baseSha));
 
-    assert.equal(result.status, 0, combinedOutput(result));
-    assert.match(result.stdout, new RegExp(`linting ${count} commits`));
-  });
+      assert.equal(result.status, 0, combinedOutput(result));
+      assert.match(result.stdout, new RegExp(`linting ${count} commits`));
+    },
+  );
 
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
