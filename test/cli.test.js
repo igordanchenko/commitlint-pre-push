@@ -443,6 +443,58 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stderr, /config notice/);
   });
 
+  it("lints signed commits when log.showSignature is enabled", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    await fixture.git("config", "log.showSignature", "true");
+
+    // a hand-built commit with an SSH signature header: it can't be verified
+    // (no allowed signers), so git prints "No signature" on stdout - without
+    // needing ssh-keygen or gpg on the machine
+    const tree = await fixture.git("rev-parse", "HEAD^{tree}");
+    const parent = await fixture.sha();
+    const commit =
+      `tree ${tree}\nparent ${parent}\n` +
+      "author Test <test@example.com> 1700000000 +0000\n" +
+      "committer Test <test@example.com> 1700000000 +0000\n" +
+      "gpgsig -----BEGIN SSH SIGNATURE-----\n U1NIU0lH\n -----END SSH SIGNATURE-----\n" +
+      "\nfeat: signed\n";
+    const created = await run(gitBinary, ["hash-object", "-t", "commit", "-w", "--stdin"], {
+      cwd: fixture.repo,
+      input: commit,
+    });
+    const signedSha = created.stdout.trim();
+    await fixture.git("update-ref", "refs/heads/main", signedSha);
+    await fixture.git("branch", "other", signedSha);
+    assert.match(
+      await fixture.git("log", "-1", "--format=%B"),
+      /No signature/,
+      "fixture must trigger the signature output",
+    );
+
+    // a single ref takes the `--from --to` path
+    const single = await fixture.run(fixture.refUpdate("refs/heads/main", signedSha, parent));
+    assert.equal(single.status, 0, combinedOutput(single));
+
+    // two refs force the per-commit path
+    const multiple = await fixture.run(
+      fixture.refUpdate("refs/heads/main", signedSha, parent) +
+        fixture.refUpdate("refs/heads/other", signedSha, ZERO_SHA),
+    );
+    assert.equal(multiple.status, 0, combinedOutput(multiple));
+
+    // `git -c log.showSignature=true push` passes the setting to the hook in
+    // GIT_CONFIG_PARAMETERS, which outranks the config file
+    await fixture.git("config", "--unset", "log.showSignature");
+    const viaCommandLine = await run(process.execPath, [cliPath], {
+      cwd: fixture.repo,
+      env: { ...env, GIT_CONFIG_PARAMETERS: "'log.showSignature'='true'" },
+      input: fixture.refUpdate("refs/heads/main", signedSha, parent),
+    });
+    assert.equal(viaCommandLine.status, 0, combinedOutput(viaCommandLine));
+  });
+
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");

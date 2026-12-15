@@ -47,7 +47,8 @@ Three source files:
      push source _as typed_ — `git push origin HEAD~1:main` sends `HEAD~1`, a
      raw sha sends the sha. Branch deletions (all-zeros local sha, matched by
      `isZeroSha()` since SHA-256 repositories send 64 zeros), tag-to-tag pushes,
-     and notes are skipped.
+     and notes are skipped. Signature output (`log.showSignature`) is forced off
+     for both our `git log` calls and commitlint's own range read.
   3. Commit set per update: `rev-list <localSha> ^<remoteSha> --not --remotes` —
      the `--not --remotes` exclusion is what guarantees commits already
      published to _any_ remote are never re-linted (a documented core promise).
