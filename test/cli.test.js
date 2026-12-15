@@ -635,6 +635,24 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /no new commits to lint/);
   });
 
+  it("rejects a sha that is not a full hex object name", async (context) => {
+    const fixture = await createFixture(context);
+    const localSha = await fixture.commit("bad commit message");
+
+    // shas are passed to git as arguments, where `--all` would be an option
+    for (const input of [
+      `refs/heads/main --all refs/heads/main ${ZERO_SHA}\n`,
+      `refs/heads/main ${localSha} refs/heads/main --all\n`,
+      `refs/heads/main ${localSha.slice(0, 7)} refs/heads/main ${ZERO_SHA}\n`,
+    ]) {
+      const result = await fixture.run(input);
+
+      assert.equal(result.status, 1, combinedOutput(result));
+      assert.match(result.stderr, /unexpected pre-push input/);
+      assert.doesNotMatch(result.stdout, /linting/);
+    }
+  });
+
   it("decodes a multi-byte UTF-8 sequence split across stdin chunks", async (context) => {
     const dir = tempDir(context);
     const line = Buffer.from("bad€input\n", "utf8");
