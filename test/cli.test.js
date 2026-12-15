@@ -495,6 +495,29 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.equal(viaCommandLine.status, 0, combinedOutput(viaCommandLine));
   });
 
+  it("passes a commit with an empty message on every lint path", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    const remoteSha = await fixture.sha("origin/main");
+    await fixture.git("commit", "--allow-empty", "--allow-empty-message", "-m", "");
+    const emptySha = await fixture.sha();
+    await fixture.git("branch", "other");
+
+    // a single ref takes the `--from --to` path, where commitlint itself
+    // drops blank messages
+    const single = await fixture.run(fixture.refUpdate("refs/heads/main", emptySha, remoteSha));
+    assert.equal(single.status, 0, combinedOutput(single));
+
+    // two refs force the per-commit path, which must agree
+    const multiple = await fixture.run(
+      fixture.refUpdate("refs/heads/main", emptySha, remoteSha) +
+        fixture.refUpdate("refs/heads/other", emptySha, ZERO_SHA),
+    );
+    assert.equal(multiple.status, 0, combinedOutput(multiple));
+    assert.doesNotMatch(combinedOutput(multiple), /input\] is required/);
+  });
+
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
