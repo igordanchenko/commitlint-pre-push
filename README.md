@@ -6,7 +6,7 @@
 
 [![Package](https://img.shields.io/npm/v/commitlint-pre-push.svg?color=blue)](https://www.npmjs.com/package/commitlint-pre-push)
 [![Node](https://img.shields.io/node/v/commitlint-pre-push.svg?color=blue)](https://www.npmjs.com/package/commitlint-pre-push)
-[![CI](https://img.shields.io/github/actions/workflow/status/igordanchenko/commitlint-pre-push/ci.yml?branch=main&label=CI&color=blue)](https://github.com/igordanchenko/commitlint-pre-push/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/igordanchenko/commitlint-pre-push/release.yml?branch=main&label=CI&color=blue)](https://github.com/igordanchenko/commitlint-pre-push/actions/workflows/release.yml)
 [![License](https://img.shields.io/npm/l/commitlint-pre-push.svg?color=blue)](https://github.com/igordanchenko/commitlint-pre-push/blob/main/LICENSE)
 
 Lint exactly the commits being pushed — an accurate
