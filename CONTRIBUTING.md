@@ -52,7 +52,7 @@ npm install
 | `npm run ci`        | Lint + typecheck + test                 |
 
 The test suite builds real git repositories in temporary directories, so a full
-run takes a couple of minutes. To run a subset of tests by name:
+run takes about 10 seconds. To run a subset of tests by name:
 
 ```sh
 node --test --test-name-pattern="force push"
@@ -66,9 +66,10 @@ on every commit via Husky — and the pre-push hook runs `commitlint-pre-push`
 itself, so this project dogfoods its own working copy.
 
 Prefer narrow, focused commits — semantic-release derives the version bump and
-release notes from each commit's type and body.
+release notes from each commit's message.
 
-Common types: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build`.
+Common types: `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `chore`, `ci`,
+`build`.
 
 ### Code style
 
@@ -94,7 +95,8 @@ the repository setup and `commit`/`push`/`run` helpers.
 
 Releases are automated by
 [semantic-release](https://github.com/semantic-release/semantic-release) on
-pushes to `main`. You do not need to bump the version or edit `CHANGELOG.md`.
+pushes to `main` (and prereleases from `next`). You do not need to bump the
+version or edit `CHANGELOG.md`.
 
 ## License
 
