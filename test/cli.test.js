@@ -304,6 +304,19 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     });
   }
 
+  it("parses a push source that contains spaces", async (context) => {
+    const fixture = await createFixture(context);
+    const baseSha = await fixture.commit("feat: initial");
+    await fixture.push("main");
+    const localSha = await fixture.commit("bad commit message");
+
+    // as sent by `git push origin 'HEAD@{0 seconds ago}:main'`
+    const result = await fixture.run(`HEAD@{0 seconds ago} ${localSha} refs/heads/main ${baseSha}\n`);
+
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(result.stdout, /linting 1 commit\b/);
+  });
+
   it("skips notes pushes", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
