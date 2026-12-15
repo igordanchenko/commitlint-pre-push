@@ -45,8 +45,9 @@ Three source files:
      `refs/heads/*` or `refs/for/*` (Gerrit), or the local ref is `refs/heads/*`
      or `HEAD`. The remote ref matters because git reports the local ref as the
      push source _as typed_ — `git push origin HEAD~1:main` sends `HEAD~1`, a
-     raw sha sends the sha. Branch deletions (`ZERO_SHA` local sha), tag-to-tag
-     pushes, and notes are skipped.
+     raw sha sends the sha. Branch deletions (all-zeros local sha, matched by
+     `isZeroSha()` since SHA-256 repositories send 64 zeros), tag-to-tag pushes,
+     and notes are skipped.
   3. Commit set per update: `rev-list <localSha> ^<remoteSha> --not --remotes` —
      the `--not --remotes` exclusion is what guarantees commits already
      published to _any_ remote are never re-linted (a documented core promise).

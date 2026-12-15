@@ -118,14 +118,17 @@ function tempDir(context) {
   return dir;
 }
 
-/** @param {import("node:test").TestContext} context */
-async function createFixture(context) {
+/**
+ * @param {import("node:test").TestContext} context
+ * @param {{ objectFormat?: "sha1" | "sha256" }} [options]
+ */
+async function createFixture(context, { objectFormat = "sha1" } = {}) {
   const dir = tempDir(context);
 
   const remote = join(dir, "remote.git");
   const repo = join(dir, "repo");
-  await git(dir, "init", "--bare", "--initial-branch=main", remote);
-  await git(dir, "init", "--initial-branch=main", repo);
+  await git(dir, "init", "--bare", "--initial-branch=main", `--object-format=${objectFormat}`, remote);
+  await git(dir, "init", "--initial-branch=main", `--object-format=${objectFormat}`, repo);
   await git(repo, "config", "user.name", "Test");
   await git(repo, "config", "user.email", "test@example.com");
   await git(repo, "remote", "add", "origin", remote);
@@ -287,6 +290,23 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
 
     assert.equal(result.status, 0, combinedOutput(result));
     assert.match(result.stdout, /no new commits to lint/);
+  });
+
+  it("handles the 64-zero sha of a SHA-256 repository", async (context) => {
+    const fixture = await createFixture(context, { objectFormat: "sha256" });
+    await fixture.commit("bad commit message");
+    await fixture.push("main");
+    const zeroSha = "0".repeat(64);
+
+    const deletion = await fixture.run(`(delete) ${zeroSha} refs/heads/main ${await fixture.sha("origin/main")}\n`);
+    assert.equal(deletion.status, 0, combinedOutput(deletion));
+    assert.match(deletion.stdout, /no new commits to lint/);
+
+    await fixture.git("checkout", "-b", "feature");
+    const localSha = await fixture.commit("another bad message");
+    const newBranch = await fixture.run(fixture.refUpdate("refs/heads/feature", localSha, zeroSha));
+    assert.equal(newBranch.status, 1, combinedOutput(newBranch));
+    assert.match(newBranch.stdout, /linting 1 commit\b/);
   });
 
   it("skips tag pushes", async (context) => {
