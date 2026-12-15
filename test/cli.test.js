@@ -309,6 +309,30 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /no new commits to lint/);
   });
 
+  it("handles a push larger than the default 1 MiB spawn output buffer", { timeout: 120_000 }, async (context) => {
+    const fixture = await createFixture(context);
+    const baseSha = await fixture.commit("feat: initial");
+    await fixture.push("main");
+
+    // 26k sha lines from `rev-list` (41 bytes each) exceed spawnSync's 1 MiB
+    // default
+    const count = 26_000;
+    let stream = "";
+    for (let index = 1; index <= count; index += 1) {
+      const message = `feat: change ${index}\n`;
+      stream += `commit refs/heads/main\ncommitter Test <test@example.com> ${index} +0000\n`;
+      stream += `data ${Buffer.byteLength(message)}\n${message}`;
+      if (index === 1) stream += `from ${baseSha}\n`;
+    }
+    const imported = await run(gitBinary, ["fast-import", "--quiet", "--force"], { cwd: fixture.repo, input: stream });
+    assert.equal(imported.status, 0, combinedOutput(imported));
+
+    const result = await fixture.run(fixture.refUpdate("refs/heads/main", await fixture.sha("main"), baseSha));
+
+    assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, new RegExp(`linting ${count} commits`));
+  });
+
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
