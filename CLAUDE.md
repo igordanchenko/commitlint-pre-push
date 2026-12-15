@@ -54,13 +54,14 @@ Three source files:
      published to _any_ remote are never re-linted (a documented core promise).
      `^<remoteSha>` is only used when the sha is `commitExists()` locally.
   4. Fast path: single branch update whose commit set equals a plain
-     `localSha ^<base>` range, where `<base>` is the previous remote sha or the
-     parent of the oldest commit (covers new-branch pushes) → one
-     `commitlint --from --to` invocation with inherited stdio. When the oldest
-     commit is a root (first push of a repository, orphan branches), `--from`
-     can't include it, so the root is linted on its own and the range starts
-     from it — two commitlint runs instead of one per commit. Otherwise lint
-     each commit individually (`lintCommit()`) by piping
+     `localSha ^<base>` range, where `<base>` is the previous remote sha (only
+     when it shares a merge base with `localSha`: commitlint 21 refuses a
+     `--from` without one) or the parent of the oldest commit (covers new-branch
+     pushes) → one `commitlint --from --to` invocation with inherited stdio.
+     When the oldest commit is a root (first push of a repository, orphan
+     branches), `--from` can't include it, so the root is linted on its own and
+     the range starts from it — two commitlint runs instead of one per commit.
+     Otherwise lint each commit individually (`lintCommit()`) by piping
      `git log -1 --format=%B` output to commitlint's stdin (this preserves
      commitlint's default merge-commit ignores); a passing commit's stdout
      report is shown as warnings, its stderr passes through unlabeled. Queued

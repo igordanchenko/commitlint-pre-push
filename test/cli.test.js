@@ -553,6 +553,21 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /linting 1 commit\b/);
   });
 
+  it("lints a force push over a history that shares no commit with it", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    const remoteSha = await fixture.sha("origin/main");
+    await fixture.git("checkout", "--orphan", "rewrite");
+    await fixture.commit("feat: rewritten root");
+    const localSha = await fixture.commit("feat: rewritten change");
+
+    const result = await fixture.run(fixture.refUpdate("refs/heads/main", localSha, remoteSha));
+
+    assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, /linting 2 commits\b/);
+  });
+
   it("falls back gracefully when the remote sha is unknown locally", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
