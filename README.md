@@ -43,11 +43,14 @@ per ref on stdin:
 for each ref update:
 
 - **branch update** — commits between the remote sha and the local sha
-- **new branch** — commits not present on any remote-tracking ref (so commits
-  already pushed to _any_ remote branch are never re-linted)
+- **new branch** — commits not yet on any remote-tracking branch
 - **force push** — only the replacement commits
 - **branch deletion / tag-to-tag push** — nothing to lint, skipped
 - **multiple refs** — each ref's commits, deduplicated
+
+In every case, commits already present on _any_ remote-tracking branch are
+excluded, so published commits are never re-linted — even when the branch was
+forked from another feature branch.
 
 It then runs your project's own commitlint (your config, your version) on
 exactly those commits.
@@ -68,7 +71,8 @@ Add it to your `pre-push` hook. For example, with
 commitlint-pre-push
 ```
 
-Or with a plain `.git/hooks/pre-push` hook:
+Or with a plain `.git/hooks/pre-push` hook (make it executable with
+`chmod +x .git/hooks/pre-push`):
 
 ```shell
 #!/bin/sh
@@ -78,22 +82,22 @@ npx --no -- commitlint-pre-push
 That's it — zero configuration. The remote, refs, and commit ranges all come
 from the data git passes to the hook.
 
-Outside the hook, if no pre-push input arrives on stdin within a couple of
-seconds, the tool falls back to a [dry run](#dry-run) instead of waiting
-indefinitely. Non-interactive callers can skip the wait by redirecting stdin
-from `/dev/null`:
-
-```shell
-npx --no -- commitlint-pre-push < /dev/null
-```
-
 ### Dry run
 
-Run it manually in a terminal to preview what a push of the current branch would
-lint:
+Run it manually to preview what pushing the current branch to its upstream would
+lint (without an upstream, every commit not yet on a remote-tracking branch):
 
 ```shell
 npx --no -- commitlint-pre-push
+```
+
+In an interactive terminal, the dry run starts right away. Otherwise, if no
+pre-push input arrives on stdin within a couple of seconds, the tool falls back
+to the dry run instead of waiting indefinitely. Non-interactive callers (CI
+steps, scripts) can skip the wait by redirecting stdin from `/dev/null`:
+
+```shell
+npx --no -- commitlint-pre-push < /dev/null
 ```
 
 ## Requirements
