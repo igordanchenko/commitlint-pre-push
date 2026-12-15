@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: Node.js ${{ matrix.node }} / ${{ matrix.os }}
+    name: Node.js ${{ matrix.node }} / ${{ matrix.os }}${{ matrix.commitlint != 'locked' && format(' / commitlint {0}', matrix.commitlint) || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
@@ -24,6 +24,10 @@ jobs:
       matrix:
         node: [22, 24, 26]
         os: [ubuntu-latest, macos-latest, windows-latest]
+        commitlint: [locked]
+        include:
+          - { node: 22, os: ubuntu-latest, commitlint: 19.8.1 }
+          - { node: 22, os: ubuntu-latest, commitlint: 20.5.3 }
 
     steps:
       - name: Checkout
@@ -37,6 +41,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Override commitlint
+        if: matrix.commitlint != 'locked'
+        run: npm install --no-save @commitlint/cli@${{ matrix.commitlint }}
 
       - name: Lint
         run: npm run lint
