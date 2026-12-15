@@ -54,10 +54,16 @@ Three source files:
   4. Fast path: single branch update whose commit set equals a plain
      `localSha ^<base>` range, where `<base>` is the previous remote sha or the
      parent of the oldest commit (covers new-branch pushes) → one
-     `commitlint --from --to` invocation with inherited stdio. Otherwise lint
-     each commit individually by piping `git log -1 --format=%B` output to
-     commitlint's stdin (this preserves commitlint's default merge-commit
-     ignores).
+     `commitlint --from --to` invocation with inherited stdio. When the oldest
+     commit is a root (first push of a repository, orphan branches), `--from`
+     can't include it, so the root is linted on its own and the range starts
+     from it — two commitlint runs instead of one per commit. Otherwise lint
+     each commit individually (`lintCommit()`) by piping
+     `git log -1 --format=%B` output to commitlint's stdin (this preserves
+     commitlint's default merge-commit ignores); a passing commit's stdout
+     report is shown as warnings, its stderr passes through unlabeled. Queued
+     stdout/stderr is flushed (`flushOutput()`) before any inherited-stdio spawn
+     so reports can't interleave.
 
 `resolveCommitlint()` locates the consuming project's own `@commitlint/cli` via
 `require.resolve` from `process.cwd()` (so the user's config/version is used

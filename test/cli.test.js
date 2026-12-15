@@ -249,7 +249,33 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
 
     assert.equal(result.status, 1, combinedOutput(result));
     assert.match(result.stdout, /linting 3 commits\b/);
-    assert.match(result.stderr, new RegExp(`✖ ${badSha.slice(0, 7)}`));
+    assert.match(combinedOutput(result), /type may not be empty/);
+    // only the root commit is linted on its own; everything after it goes
+    // through a single range invocation, not the per-commit loop
+    assert.doesNotMatch(result.stderr, new RegExp(`✖ ${badSha.slice(0, 7)} `));
+  });
+
+  it("lints a bad root commit on the first push of a new repository", async (context) => {
+    const fixture = await createFixture(context);
+    const rootSha = await fixture.commit("bad root commit");
+    await fixture.commit("feat: more work");
+    const localSha = await fixture.commit("feat: even more work");
+
+    const result = await fixture.run(fixture.refUpdate("refs/heads/main", localSha, ZERO_SHA));
+
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(result.stdout, /linting 3 commits\b/);
+    assert.match(result.stderr, new RegExp(`✖ ${rootSha.slice(0, 7)} bad root commit`));
+  });
+
+  it("lints a repository whose only commit is the root", async (context) => {
+    const fixture = await createFixture(context);
+    const localSha = await fixture.commit("feat: initial");
+
+    const result = await fixture.run(fixture.refUpdate("refs/heads/main", localSha, ZERO_SHA));
+
+    assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, /linting 1 commit\b/);
   });
 
   it("skips branch deletions", async (context) => {
