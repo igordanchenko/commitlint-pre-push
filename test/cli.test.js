@@ -367,6 +367,36 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     },
   );
 
+  it("reports warnings when linting commits individually", async (context) => {
+    const fixture = await createFixture(context);
+    writeFileSync(
+      join(fixture.repo, "commitlint.config.mjs"),
+      // the stderr line stands in for config noise (e.g. a deprecation notice),
+      // which is not a lint result and must not be reported as a warning
+      "console.error('config notice');\n" +
+        "export default { rules: { 'type-empty': [2, 'never'], 'subject-max-length': [1, 'always', 20] } };\n",
+    );
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    await fixture.git("checkout", "-b", "feature-a");
+    const warnSha = await fixture.commit("feat: a subject longer than the limit");
+    await fixture.git("checkout", "-b", "feature-b");
+    const featureBSha = await fixture.commit("feat: short");
+
+    // two refs force the per-commit path
+    const result = await fixture.run(
+      fixture.refUpdate("refs/heads/feature-a", warnSha, ZERO_SHA) +
+        fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA),
+    );
+
+    assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, new RegExp(`⚠ ${warnSha.slice(0, 7)} `));
+    assert.match(result.stdout, /subject-max-length/);
+    assert.doesNotMatch(result.stdout, new RegExp(featureBSha.slice(0, 7)));
+    assert.doesNotMatch(result.stdout, /config notice/);
+    assert.match(result.stderr, /config notice/);
+  });
+
   it("dedupes commits shared between multiple pushed refs", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
