@@ -47,27 +47,35 @@ Three source files:
      push when every ref is up to date). A TTY, or no input before the timeout →
      error. Arguments are ignored (hook scripts may forward git's remote name
      and URL).
-  2. Filter to branch updates only (`isBranchUpdate()`): the remote ref is
-     `refs/heads/*` or `refs/for/*` (Gerrit), or the local ref is `refs/heads/*`
-     or `HEAD`. The remote ref matters because git reports the local ref as the
-     push source _as typed_ — `git push origin HEAD~1:main` sends `HEAD~1`, a
-     raw sha sends the sha. Branch deletions (all-zeros local sha, matched by
-     `isZeroSha()` since SHA-256 repositories send 64 zeros), tag-to-tag pushes,
-     and notes are skipped. Signature output (`log.showSignature`) is forced off
-     for both our `git log` calls and commitlint's own range read.
+  2. Filter to updates that publish commits (`publishesCommits()`): the remote
+     ref is `refs/heads/*`, `refs/for/*` (Gerrit) or `refs/tags/*`, or the local
+     ref is `refs/heads/*` or `HEAD`. A pushed annotated tag arrives as the tag
+     object's sha, which `rev-list`/`log`/`merge-base` peel. Known, accepted
+     limitation (documented in the README): `--not --remotes` covers only
+     remote-tracking branches, and git doesn't record a tag's origin, so pushing
+     fetched tags to another remote lints commits that only those tags reach —
+     the way out is `--no-verify`. The remote ref matters because git reports
+     the local ref as the push source _as typed_ — `git push origin HEAD~1:main`
+     sends `HEAD~1`, a raw sha sends the sha. Branch deletions (all-zeros local
+     sha, matched by `isZeroSha()` since SHA-256 repositories send 64 zeros) and
+     notes (git's own message text) are skipped. Signature output
+     (`log.showSignature`) is forced off for both our `git log` calls and
+     commitlint's own range read.
   3. Commit set per update: `rev-list <localSha> ^<remoteSha> --not --remotes` —
      the `--not --remotes` exclusion is what guarantees commits already
      published to _any_ remote are never re-linted (a documented core promise).
      `^<remoteSha>` is only used when the sha is `commitExists()` locally.
-  4. Fast path: single branch update whose commit set equals a plain
-     `localSha ^<base>` range, where `<base>` is the previous remote sha (only
-     when it shares a merge base with `localSha`: commitlint 21 refuses a
-     `--from` without one) or the parent of the oldest commit (covers new-branch
-     pushes) → one `commitlint --from --to` invocation with inherited stdio.
-     When the oldest commit is a root (first push of a repository, orphan
-     branches), `--from` can't include it, so the root is linted on its own and
-     the range starts from it — two commitlint runs instead of one per commit.
-     Otherwise lint each commit individually (`lintCommit()`) by piping
+  4. Fast path: one update that carries every commit being pushed (others may
+     ride along with no commits of their own, as the tag of a `--follow-tags`
+     push does) and whose commit set equals a plain `localSha ^<base>` range,
+     where `<base>` is the previous remote sha (only when it shares a merge base
+     with `localSha`: commitlint 21 refuses a `--from` without one) or the
+     parent of the oldest commit (covers new-branch pushes) → one
+     `commitlint --from --to` invocation with inherited stdio. When the oldest
+     commit is a root (first push of a repository, orphan branches), `--from`
+     can't include it, so the root is linted on its own and the range starts
+     from it — two commitlint runs instead of one per commit. Otherwise lint
+     each commit individually (`lintCommit()`) by piping
      `git log -1 --format=%B` output to commitlint's stdin (this preserves
      commitlint's default merge-commit ignores); a passing commit's stdout
      report is shown as warnings, its stderr passes through unlabeled. Queued

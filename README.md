@@ -45,12 +45,19 @@ for each ref update:
 - **branch update** — commits between the remote sha and the local sha
 - **new branch** — commits not yet on any remote-tracking branch
 - **force push** — only the replacement commits
-- **branch deletion / tag-to-tag push** — nothing to lint, skipped
+- **tag** — commits the tag points at that aren't on a remote yet (a tag of an
+  already-published commit adds nothing)
+- **branch deletion / notes** — nothing to lint, skipped
 - **multiple refs** — each ref's commits, deduplicated
 
 In every case, commits already present on _any_ remote-tracking branch are
 excluded, so published commits are never re-linted — even when the branch was
 forked from another feature branch.
+
+Git doesn't record where a tag came from, so fetched tags count as your own.
+Pushing tags fetched from one remote to another (e.g. when copying a repository
+to a new host) lints any commits that only those tags reach. If those commits
+don't pass your commitlint config, push with `--no-verify`.
 
 It then runs your project's own commitlint (your config, your version) on
 exactly those commits.

@@ -338,15 +338,62 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(newBranch.stdout, /linting 1 commit\b/);
   });
 
-  it("skips tag pushes", async (context) => {
+  it("lints the unpublished commits of a tag push", async (context) => {
     const fixture = await createFixture(context);
     const localSha = await fixture.commit("bad commit message");
     await fixture.git("tag", "v1.0.0");
 
     const result = await fixture.run(fixture.refUpdate("refs/tags/v1.0.0", localSha, ZERO_SHA));
 
-    assert.equal(result.status, 0, combinedOutput(result));
-    assert.match(result.stdout, /no new commits to lint/);
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(combinedOutput(result), /type may not be empty/);
+  });
+
+  it("lints annotated tag pushes through the hook", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    fixture.installHook();
+
+    // a tag of a published commit adds nothing to lint
+    await fixture.git("tag", "-a", "-m", "release", "v1");
+    const published = await fixture.pushThroughHook("v1");
+    assert.equal(published.status, 0, combinedOutput(published));
+    assert.match(published.stdout, /no new commits to lint/);
+
+    // so does a tag of a tree
+    await fixture.git("tag", "tree", await fixture.sha("HEAD^{tree}"));
+    const tree = await fixture.pushThroughHook("tree");
+    assert.equal(tree.status, 0, combinedOutput(tree));
+
+    // git sends the tag object's sha, not the commit's; moving the tag sends
+    // the old tag object as the remote sha
+    await fixture.commit("bad commit message");
+    await fixture.git("tag", "-f", "-a", "-m", "release", "v1");
+    const moved = await fixture.pushThroughHook("--force", "v1");
+    assert.notEqual(moved.status, 0, combinedOutput(moved));
+    assert.match(combinedOutput(moved), /linting 1 commit\b/);
+    assert.match(combinedOutput(moved), /type may not be empty/);
+  });
+
+  it("lints a --follow-tags push as a single range", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    fixture.installHook();
+    await fixture.commit("feat: good");
+    await fixture.commit("bad commit message");
+    await fixture.git("tag", "-a", "-m", "release", "v1");
+
+    // the branch and the tag carry the same two commits
+    const result = await fixture.pushThroughHook("--follow-tags", "main");
+
+    assert.notEqual(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, /linting 2 commits\b/);
+    assert.match(combinedOutput(result), /type may not be empty/);
+    // a single range invocation reports through commitlint itself, without the
+    // per-commit loop's `✖ <sha> <subject>` failure headers
+    assert.doesNotMatch(result.stderr, /✖ [0-9a-f]{7} /);
   });
 
   // git reports the push source as typed (e.g.
@@ -455,10 +502,10 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     await fixture.push("main");
     await fixture.git("checkout", "-b", "feature-a");
     const warnSha = await fixture.commit("feat: a subject longer than the limit");
-    await fixture.git("checkout", "-b", "feature-b");
+    await fixture.git("checkout", "-b", "feature-b", "main");
     const featureBSha = await fixture.commit("feat: short");
 
-    // two refs force the per-commit path
+    // two refs with commits of their own force the per-commit path
     const result = await fixture.run(
       fixture.refUpdate("refs/heads/feature-a", warnSha, ZERO_SHA) +
         fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA),
@@ -555,14 +602,17 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     const badSha = await fixture.commit("bad commit message");
     await fixture.git("checkout", "-b", "feature-b");
     const featureBSha = await fixture.commit("feat: more work");
+    await fixture.git("checkout", "-b", "feature-c", "feature-a");
+    const featureCSha = await fixture.commit("feat: other work");
 
+    // both branches carry the bad commit, and neither carries all three
     const result = await fixture.run(
-      fixture.refUpdate("refs/heads/feature-a", badSha, ZERO_SHA) +
-        fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA),
+      fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA) +
+        fixture.refUpdate("refs/heads/feature-c", featureCSha, ZERO_SHA),
     );
 
     assert.equal(result.status, 1, combinedOutput(result));
-    assert.match(result.stdout, /linting 2 commits\b/);
+    assert.match(result.stdout, /linting 3 commits\b/);
     const failureHeaders = result.stderr.match(new RegExp(`✖ ${badSha.slice(0, 7)}`, "g")) ?? [];
     assert.equal(failureHeaders.length, 1, result.stderr);
   });
