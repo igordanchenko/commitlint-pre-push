@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { describe, it } from "node:test";
@@ -24,7 +24,10 @@ const gitBinary = which("git") ?? "git";
 const emptyGitConfig = join(mkdtempSync(join(os.tmpdir(), "commitlint-pre-push-config-")), "gitconfig");
 writeFileSync(emptyGitConfig, "");
 
-// the commitlint every fixture runs (CI swaps in older majors)
+// the naive approach's commitlint, run the way the tool runs it: by path
+const commitlintBin = join(projectRoot, "node_modules", "@commitlint", "cli", "cli.js");
+
+// the commitlint every fixture links to (CI swaps in older majors)
 const commitlintMajor = Number(
   JSON.parse(
     readFileSync(join(projectRoot, "node_modules", "@commitlint", "cli", "package.json"), "utf8"),
@@ -33,7 +36,6 @@ const commitlintMajor = Number(
 
 const env = {
   ...process.env,
-  PATH: `${join(projectRoot, "node_modules", ".bin")}${delimiter}${process.env.PATH}`,
   GIT_CONFIG_GLOBAL: emptyGitConfig,
   GIT_CONFIG_SYSTEM: emptyGitConfig,
 };
@@ -120,9 +122,9 @@ function tempDir(context) {
 
 /**
  * @param {import("node:test").TestContext} context
- * @param {{ objectFormat?: "sha1" | "sha256" }} [options]
+ * @param {{ objectFormat?: "sha1" | "sha256", commitlint?: boolean }} [options]
  */
-async function createFixture(context, { objectFormat = "sha1" } = {}) {
+async function createFixture(context, { objectFormat = "sha1", commitlint = true } = {}) {
   const dir = tempDir(context);
 
   const remote = join(dir, "remote.git");
@@ -137,6 +139,16 @@ async function createFixture(context, { objectFormat = "sha1" } = {}) {
     join(repo, "commitlint.config.mjs"),
     "export default { rules: { 'type-empty': [2, 'never'], 'subject-empty': [2, 'never'] } };\n",
   );
+  if (commitlint) {
+    // the project's own @commitlint/cli, as an installed project has it; a
+    // junction on Windows, which needs no symlink privilege
+    mkdirSync(join(repo, "node_modules"));
+    symlinkSync(
+      join(projectRoot, "node_modules", "@commitlint"),
+      join(repo, "node_modules", "@commitlint"),
+      "junction",
+    );
+  }
 
   /**
    * @param {string} ref
@@ -235,10 +247,11 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.match(result.stdout, /linting 1 commit\b/);
 
     // the naive `commitlint --from origin/main` approach fails on the same push
-    const naiveResult = await run("commitlint", ["--from", await fixture.sha("origin/main"), "--to", localSha], {
-      cwd: fixture.repo,
-      shell: process.platform === "win32",
-    });
+    const naiveResult = await run(
+      process.execPath,
+      [commitlintBin, "--from", await fixture.sha("origin/main"), "--to", localSha],
+      { cwd: fixture.repo },
+    );
     assert.notEqual(naiveResult.status, 0);
   });
 
@@ -675,47 +688,38 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.equal(result.status, 0, combinedOutput(result));
   });
 
-  it(
-    "fails with a helpful error when commitlint is not installed",
-    { skip: process.platform === "win32" },
-    async (context) => {
-      const fixture = await createFixture(context);
-      await fixture.commit("feat: initial");
+  it("falls back to the commitlint installed alongside the tool", async (context) => {
+    // as with pnpm's auto-installed peer, or `npx -p` and global installs:
+    // the project has no commitlint, but this package's location resolves one
+    const fixture = await createFixture(context, { commitlint: false });
+    await fixture.commit("feat: initial");
+    await fixture.push("main");
+    const localSha = await fixture.commit("bad commit message");
 
-      const result = await run(process.execPath, [cliPath], {
-        cwd: fixture.repo,
-        env: { ...env, PATH: "/usr/bin:/bin" },
-        input: fixture.refUpdate("refs/heads/main", await fixture.sha(), ZERO_SHA),
-      });
+    const result = await fixture.run(fixture.refUpdate("refs/heads/main", localSha, await fixture.sha("origin/main")));
 
-      assert.equal(result.status, 1, combinedOutput(result));
-      assert.match(result.stderr, /@commitlint\/cli/);
-    },
-  );
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(combinedOutput(result), /type may not be empty/);
+  });
 
-  it(
-    "resolves the project's commitlint when node_modules/.bin is not on the PATH",
-    { skip: process.platform === "win32" },
-    async (context) => {
-      const fixture = await createFixture(context);
-      const localSha = await fixture.commit("feat: initial");
-      mkdirSync(join(fixture.repo, "node_modules"));
-      symlinkSync(
-        join(projectRoot, "node_modules", "@commitlint"),
-        join(fixture.repo, "node_modules", "@commitlint"),
-        "dir",
-      );
+  it("fails with a helpful error when commitlint is not installed", async (context) => {
+    // a copy of the tool installed where no @commitlint/cli is within reach
+    const install = join(tempDir(context), "node_modules", "commitlint-pre-push");
+    cpSync(join(projectRoot, "lib"), join(install, "lib"), { recursive: true });
+    writeFileSync(join(install, "package.json"), '{ "type": "module" }\n');
+    // a commitlint on the PATH must not stand in for it
+    const fixture = await createFixture(context, { commitlint: false });
+    await fixture.commit("feat: initial");
 
-      const result = await run(process.execPath, [cliPath], {
-        cwd: fixture.repo,
-        env: { ...env, PATH: "/usr/bin:/bin" },
-        input: fixture.refUpdate("refs/heads/main", localSha, ZERO_SHA),
-      });
+    const result = await run(process.execPath, [join(install, "lib", "cli.js")], {
+      cwd: fixture.repo,
+      env: { ...env, PATH: `${join(projectRoot, "node_modules", ".bin")}${delimiter}${process.env.PATH}` },
+      input: fixture.refUpdate("refs/heads/main", await fixture.sha(), ZERO_SHA),
+    });
 
-      assert.equal(result.status, 0, combinedOutput(result));
-      assert.match(result.stdout, /linting 1 commit\b/);
-    },
-  );
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(result.stderr, /@commitlint\/cli not found - please install it in the project/);
+  });
 
   it("fails outside a git repository", async (context) => {
     const dir = tempDir(context);

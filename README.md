@@ -103,7 +103,10 @@ npx --no -- commitlint-pre-push < /dev/null
 ## Requirements
 
 - Node.js >= 22
-- [@commitlint/cli](https://www.npmjs.com/package/@commitlint/cli) >= 19 and a
+- [@commitlint/cli](https://www.npmjs.com/package/@commitlint/cli) >= 19
+  installed in your project, or next to `commitlint-pre-push` (where pnpm
+  installs it automatically as a peer dependency) — a commitlint found only on
+  the `PATH` is not used — and a
   [commitlint configuration](https://commitlint.js.org/reference/configuration.html)
   in your project (see the
   [setup guide](https://commitlint.js.org/guides/getting-started.html))

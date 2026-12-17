@@ -71,9 +71,14 @@ Three source files:
 
 `resolveCommitlint()` locates the consuming project's own `@commitlint/cli` via
 `require.resolve` from `process.cwd()` (so the user's config/version is used
-even when `node_modules/.bin` isn't on PATH), falling back to a PATH lookup.
-`shell: true` is only ever used for that bare-`commitlint` fallback on Windows
-(`.cmd` shim); the resolved path runs via `process.execPath` with no shell.
+even when `node_modules/.bin` isn't on PATH), then from this package's own
+location (pnpm's auto-installed peer lives there, not in the project; `npx -p`
+and global installs put the two side by side), and runs its script via
+`process.execPath` — never by name, never with a shell. Resolution is
+deliberately Node's own: whatever `require.resolve` finds (`NODE_PATH` included)
+is used, with no lookup of our own to maintain. There is no PATH fallback. Test
+fixtures link `node_modules/@commitlint` to this repo's copy (a junction on
+Windows) so they resolve it like an installed project.
 
 ## Conventions and constraints
 
