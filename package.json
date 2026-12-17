@@ -12,6 +12,9 @@
   "bin": {
     "commitlint-pre-push": "lib/cli.js"
   },
+  "exports": {
+    "./package.json": "./package.json"
+  },
   "files": [
     "lib"
   ],

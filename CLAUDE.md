@@ -21,8 +21,9 @@ A bin-only CLI (`lib/cli.js`) that wraps `commitlint` for the git `pre-push`
 hook. Instead of guessing a commit range (`--from=origin/main`), it parses the
 ref-update lines git feeds the hook on stdin
 (`<local ref> <local sha> <remote ref> <remote sha>`) and lints exactly the
-commits being pushed. There is no `main`/`exports` — nothing imports this
-package.
+commits being pushed. There is no `main`, and `exports` exposes only
+`./package.json`, so `lib/` is internal: renaming or reshaping its modules is
+not a breaking change. Keep it that way — nothing imports this package.
 
 ## Architecture
 
