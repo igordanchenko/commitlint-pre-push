@@ -80,24 +80,25 @@ npx --no -- commitlint-pre-push
 ```
 
 That's it — zero configuration. The remote, refs, and commit ranges all come
-from the data git passes to the hook.
+from the data git passes to the hook on stdin, so the tool must receive that
+stdin unchanged. Plain git hooks and husky pass it through; other hook managers
+may need a setting for it (lefthook, for example, needs `use_stdin: true`). Hook
+managers that consume stdin themselves or don't forward it are not supported:
+the tool sees no ref updates and lints nothing, just as when there is nothing to
+push.
 
-### Dry run
+The tool is meant to run only from the hook: run in a terminal, or when stdin
+stays open without input for a couple of seconds, it fails instead of guessing
+what to lint.
 
-Run it manually to preview what pushing the current branch to its upstream would
-lint (without an upstream, every commit not yet on a remote-tracking branch):
+### Preview a push
+
+`git push --dry-run` runs the `pre-push` hook with the real ref updates without
+pushing anything, so it shows exactly what a push would lint, and fails if a
+commit wouldn't pass:
 
 ```shell
-npx --no -- commitlint-pre-push
-```
-
-In an interactive terminal, the dry run starts right away. Otherwise, if no
-pre-push input arrives on stdin within a couple of seconds, the tool falls back
-to the dry run instead of waiting indefinitely. Non-interactive callers (CI
-steps, scripts) can skip the wait by redirecting stdin from `/dev/null`:
-
-```shell
-npx --no -- commitlint-pre-push < /dev/null
+git push --dry-run
 ```
 
 ## Requirements

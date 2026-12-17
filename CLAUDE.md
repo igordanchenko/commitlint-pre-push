@@ -40,8 +40,13 @@ Three source files:
 - `lib/git.js` — thin `spawnSync` git helpers. `output()` throws on failure;
   `maybeOutput()` returns `undefined`.
 - `lib/cli.js` — everything else. The core flow in `main()`:
-  1. Empty stdin (or TTY) → **dry run**: synthesize a ref update from
-     HEAD/`@{upstream}` as if pushing the current branch.
+  1. Stdin is git's pre-push input, taken as is — the caller is never guessed
+     from what kind of stream stdin is (TTY, pipe, null device, file), and there
+     is no dry-run mode of our own: `git push --dry-run` runs the hook with the
+     real ref updates. Empty input → exit 0 (git runs the hook with nothing to
+     push when every ref is up to date). A TTY, or no input before the timeout →
+     error. Arguments are ignored (hook scripts may forward git's remote name
+     and URL).
   2. Filter to branch updates only (`isBranchUpdate()`): the remote ref is
      `refs/heads/*` or `refs/for/*` (Gerrit), or the local ref is `refs/heads/*`
      or `HEAD`. The remote ref matters because git reports the local ref as the

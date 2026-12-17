@@ -171,6 +171,22 @@ async function createFixture(context, { objectFormat = "sha1", commitlint = true
     },
     /** @param {...string} args */
     push: (...args) => git(repo, "push", "origin", ...args),
+    /** Install the CLI as the repository's real pre-push hook. */
+    installHook() {
+      // forward slashes: Git for Windows runs hooks with its own sh
+      const quote = (/** @type {string} */ path) => `"${path.replaceAll("\\", "/")}"`;
+      writeFileSync(
+        join(repo, ".git", "hooks", "pre-push"),
+        // forward git's arguments (remote name and URL), as hook scripts may
+        `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(cliPath)} "$@"\n`,
+        { mode: 0o755 },
+      );
+    },
+    /**
+     * Push through the installed hook, which may reject the push.
+     * @param {...string} args
+     */
+    pushThroughHook: (...args) => run(gitBinary, ["push", "origin", ...args], { cwd: repo }),
     /** @param {string} stdin */
     run: (stdin) => runCli(repo, stdin),
     /**
@@ -611,41 +627,65 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     assert.doesNotMatch(result.stderr, /✖ [0-9a-f]{7} /);
   });
 
-  it("dry run lints unpushed commits on the current branch", async (context) => {
+  it("lints nothing when git runs the hook with nothing to push", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
     await fixture.push("-u", "main");
     await fixture.commit("bad commit message");
 
-    const result = await fixture.run("");
-
-    assert.equal(result.status, 1, combinedOutput(result));
-    assert.match(result.stdout, /dry run/);
-    assert.match(combinedOutput(result), /type may not be empty/);
-  });
-
-  it("dry run passes when everything is already pushed", async (context) => {
-    const fixture = await createFixture(context);
-    await fixture.commit("feat: initial");
-    await fixture.push("-u", "main");
-
+    // git feeds the hook a stdin that closes without a line
     const result = await fixture.run("");
 
     assert.equal(result.status, 0, combinedOutput(result));
-    assert.match(result.stdout, /no new commits to lint/);
+    assert.match(result.stdout, /no ref updates on stdin, nothing to lint/);
   });
 
-  it("falls back to a dry run when stdin is held open without input", { timeout: 30_000 }, async (context) => {
+  it("does not block an up-to-date push over another branch's commits", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("-u", "main");
+    fixture.installHook();
+    await fixture.git("checkout", "-b", "wip", "--track", "origin/main");
+    await fixture.commit("bad commit message");
+
+    // main is up to date, so git runs the hook with no ref updates
+    const upToDate = await fixture.pushThroughHook("main");
+    assert.equal(upToDate.status, 0, combinedOutput(upToDate));
+
+    // the hook is live: pushing the bad commit itself is still rejected
+    const rejected = await fixture.pushThroughHook("wip");
+    assert.notEqual(rejected.status, 0, combinedOutput(rejected));
+    assert.match(combinedOutput(rejected), /type may not be empty/);
+  });
+
+  it("previews a push through `git push --dry-run`", async (context) => {
+    const fixture = await createFixture(context);
+    await fixture.commit("feat: initial");
+    await fixture.push("-u", "main");
+    fixture.installHook();
+    await fixture.commit("feat: good");
+
+    // git runs the hook with the real ref updates, without pushing
+    const passed = await fixture.pushThroughHook("--dry-run", "main");
+    assert.equal(passed.status, 0, combinedOutput(passed));
+    assert.match(combinedOutput(passed), /linting 1 commit\b/);
+
+    await fixture.commit("bad commit message");
+    const rejected = await fixture.pushThroughHook("--dry-run", "main");
+    assert.notEqual(rejected.status, 0, combinedOutput(rejected));
+    assert.match(combinedOutput(rejected), /linting 2 commits\b/);
+    assert.match(combinedOutput(rejected), /type may not be empty/);
+  });
+
+  it("fails when stdin is held open without input", { timeout: 30_000 }, async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
     await fixture.push("-u", "main");
 
     const result = await run(process.execPath, [cliPath], { cwd: fixture.repo, keepStdinOpen: true });
 
-    assert.equal(result.status, 0, combinedOutput(result));
-    assert.match(result.stderr, /timed out waiting for pre-push input/);
-    assert.match(result.stdout, /dry run/);
-    assert.match(result.stdout, /no new commits to lint/);
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(result.stderr, /timed out waiting for git's pre-push input/);
   });
 
   it("rejects a sha that is not a full hex object name", async (context) => {
