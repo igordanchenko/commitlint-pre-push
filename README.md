@@ -83,7 +83,10 @@ Add it to your `pre-push` hook. That's it — zero configuration. The remote,
 refs, and commit ranges all come from the data git passes to the hook on stdin,
 so the tool must receive that stdin unchanged. Hook managers that consume stdin
 themselves or don't forward it are not supported: the tool sees no ref updates
-and lints nothing, just as when there is nothing to push.
+and lints nothing, just as when there is nothing to push. The same goes for a
+hook script that runs other commands: if a command before the tool reads stdin,
+the tool gets nothing. Run the tool first, or give that command its own stdin
+(e.g., `some-command < /dev/null`).
 
 The tool is meant to run only from the hook: when run in a terminal, or when
 stdin stays open without input for a couple of seconds, it fails instead of
