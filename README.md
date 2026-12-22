@@ -34,7 +34,7 @@ This guess is wrong in many everyday scenarios:
 Git already tells the `pre-push` hook exactly what is being pushed — one line
 per ref on stdin:
 
-```
+```text
 <local ref> <local sha> <remote ref> <remote sha>
 ```
 
@@ -59,7 +59,7 @@ exactly those commits.
 Skipping published commits relies on remote-tracking branches: apart from the
 previous value of the ref being pushed, they're the only record of what a remote
 already has, so a commit that none of them reach counts as unpublished. This
-shows up in two cases:
+matters in two cases:
 
 - Git doesn't record where a tag came from, so fetched tags count as your own.
   Pushing tags fetched from one remote to another (e.g., when copying a
@@ -79,14 +79,15 @@ npm install -D commitlint-pre-push
 
 ## Usage
 
-Add it to your `pre-push` hook. That's it — zero configuration. The remote,
-refs, and commit ranges all come from the data git passes to the hook on stdin,
-so the tool must receive that stdin unchanged. Hook managers that consume stdin
-themselves or don't forward it are not supported: the tool sees no ref updates
-and lints nothing, just as when there is nothing to push. The same goes for a
-hook script that runs other commands: if a command before the tool reads stdin,
-the tool gets nothing. Run the tool first, or give that command its own stdin
-(e.g., `some-command < /dev/null`).
+Add it to your `pre-push` hook. That's it — zero configuration.
+
+The remote, refs, and commit ranges all come from the data git passes to the
+hook on stdin, so the tool must receive that stdin unchanged. Hook managers that
+consume stdin themselves or don't forward it are not supported: the tool sees no
+ref updates and lints nothing, just as when there is nothing to push. The same
+goes for a hook script that runs other commands: if a command before the tool
+reads stdin, the tool gets nothing. Run the tool first, or give that command its
+own stdin (e.g., `some-command < /dev/null`).
 
 The tool is meant to run only from the hook: when run in a terminal, or when
 stdin stays open without input for a couple of seconds, it fails instead of
@@ -136,8 +137,8 @@ it to its hooks, so the tool can't run as one of pre-commit's hooks. Run it
 beside pre-commit instead.
 
 With git 2.54 or later, add it as a config-based hook. Git runs it alongside any
-`pre-push` hook pre-commit installs, and gives each hook its own copy of git's
-stdin:
+`pre-push` hook that pre-commit installs and gives each hook its own copy of
+git's stdin:
 
 ```shell
 git config hook.commitlint-pre-push.event pre-push
