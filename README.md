@@ -44,8 +44,8 @@ for each ref update:
 - **branch update** — commits between the remote sha and the local sha
 - **new branch** — commits not yet on any remote-tracking branch
 - **force push** — only the replacement commits
-- **tag** — commits reachable from the tag that aren't on a remote yet (tagging
-  an already-published commit adds nothing)
+- **tag** — commits reachable from the tag that aren't on any remote-tracking
+  branch yet (tagging an already-published commit adds nothing)
 - **branch deletion / notes** — nothing to lint, skipped
 - **multiple refs** — each ref's commits, deduplicated
 
@@ -56,10 +56,20 @@ forked from another feature branch.
 It then runs your project's own commitlint (your config, your version) on
 exactly those commits.
 
-Git doesn't record where a tag came from, so fetched tags count as your own.
-Pushing tags fetched from one remote to another (e.g., when copying a repository
-to a new host) lints any commits that only those tags reach. If those commits
-don't pass your commitlint config, push with `--no-verify`.
+Skipping published commits relies on remote-tracking branches: apart from the
+previous value of the ref being pushed, they're the only record of what a remote
+already has, so a commit that none of them reach counts as unpublished. This
+shows up in two cases:
+
+- Git doesn't record where a tag came from, so fetched tags count as your own.
+  Pushing tags fetched from one remote to another (e.g., when copying a
+  repository to a new host) lints any commits that only those tags reach.
+- A clone without remote-tracking branches, such as a CI checkout of a single
+  tag or commit, knows little of what the remote already has. Moving a tag from
+  such a clone (e.g., `git tag -f v1 && git push -f origin v1`) can lint commits
+  that are already published.
+
+If such commits don't pass your commitlint config, push with `--no-verify`.
 
 ## Installation
 
