@@ -65,22 +65,25 @@ Three source files:
      the `--not --remotes` exclusion is what guarantees commits already
      published to _any_ remote are never re-linted (a documented core promise).
      `^<remoteSha>` is only used when the sha is `commitExists()` locally.
-  4. Fast path: one update that carries every commit being pushed (others may
-     ride along with no commits of their own, as the tag of a `--follow-tags`
-     push does) and whose commit set equals a plain `localSha ^<base>` range,
-     where `<base>` is the previous remote sha (only when it shares a merge base
-     with `localSha`: commitlint 21 refuses a `--from` without one) or the
-     parent of the oldest commit (covers new-branch pushes) → one
-     `commitlint --from --to` invocation with inherited stdio. When the oldest
-     commit is a root (first push of a repository, orphan branches), `--from`
-     can't include it, so the root is linted on its own and the range starts
-     from it — two commitlint runs instead of one per commit. Otherwise lint
-     each commit individually (`lintCommit()`) by piping
-     `git log -1 --format=%B` output to commitlint's stdin (this preserves
-     commitlint's default merge-commit ignores); a passing commit's stdout
-     report is shown as warnings, its stderr passes through unlabeled. Queued
-     stdout/stderr is flushed (`flushOutput()`) before any inherited-stdio spawn
-     so reports can't interleave.
+  4. Range runs (each commitlint process costs ~0.5s): updates are taken largest
+     first, and each update's commits not yet linted are linted with one
+     `commitlint --from --to` invocation (inherited stdio) when they equal a
+     plain `localSha ^<base>` range (`findRange()`), where `<base>` is the
+     previous remote sha (only when it shares a merge base with `localSha`:
+     commitlint 21 refuses a `--from` without one) or the parent of the oldest
+     commit (covers new-branch pushes). The exact-set check is what keeps the
+     `--not --remotes` exclusions and stops commits being linted twice. In the
+     common case the first update carries every commit and the rest (e.g. the
+     tag of a `--follow-tags` push) add none. When the oldest commit is a root
+     (first push of a repository, orphan branches), `--from` can't include it,
+     so the root is linted on its own and the range starts from it — two
+     commitlint runs instead of one per commit. Commits no range covers (e.g. a
+     branch that merged a published branch) are linted individually
+     (`lintCommit()`) by piping `git log -1 --format=%B` output to commitlint's
+     stdin (this preserves commitlint's default merge-commit ignores); a passing
+     commit's stdout report is shown as warnings, its stderr passes through
+     unlabeled. Queued stdout/stderr is flushed (`flushOutput()`) before any
+     inherited-stdio spawn so reports can't interleave.
 
 `resolveCommitlint()` locates the consuming project's own `@commitlint/cli` via
 `require.resolve` from `process.cwd()` (so the user's config/version is used

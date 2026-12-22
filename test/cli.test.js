@@ -155,6 +155,8 @@ async function createFixture(context, { objectFormat = "sha1", commitlint = true
    * @returns {Promise<string>}
    */
   const sha = (ref = "HEAD") => git(repo, "rev-parse", ref);
+  /** @param {...string} args */
+  const push = (...args) => git(repo, "push", "origin", ...args);
 
   return {
     repo,
@@ -169,8 +171,21 @@ async function createFixture(context, { objectFormat = "sha1", commitlint = true
       await git(repo, "commit", "--allow-empty", "-m", message);
       return sha();
     },
-    /** @param {...string} args */
-    push: (...args) => git(repo, "push", "origin", ...args),
+    push,
+    /**
+     * Merge a newly published side branch into the current branch. The
+     * commits being pushed then form no plain range (any range would take in
+     * the published commit too), which forces the per-commit path.
+     * @param {string} base the published commit to fork the side branch from
+     * @returns {Promise<string>} the merge commit's sha
+     */
+    async mergePublished(base) {
+      // built with commit-tree, so neither the branch nor the worktree moves
+      const published = await git(repo, "commit-tree", `${base}^{tree}`, "-p", base, "-m", "feat: published");
+      await push(`${published}:refs/heads/published`);
+      await git(repo, "merge", "--no-ff", "-m", "Merge branch 'published'", published);
+      return sha();
+    },
     /** Install the CLI as the repository's real pre-push hook. */
     installHook() {
       // forward slashes: Git for Windows runs hooks with its own sh
@@ -498,23 +513,20 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
       "console.error('config notice');\n" +
         "export default { rules: { 'type-empty': [2, 'never'], 'subject-max-length': [1, 'always', 20] } };\n",
     );
-    await fixture.commit("feat: initial");
+    const baseSha = await fixture.commit("feat: initial");
     await fixture.push("main");
-    await fixture.git("checkout", "-b", "feature-a");
+    await fixture.git("checkout", "-b", "feature");
     const warnSha = await fixture.commit("feat: a subject longer than the limit");
-    await fixture.git("checkout", "-b", "feature-b", "main");
-    const featureBSha = await fixture.commit("feat: short");
+    const shortSha = await fixture.commit("feat: short");
+    const localSha = await fixture.mergePublished(baseSha);
 
-    // two refs with commits of their own force the per-commit path
-    const result = await fixture.run(
-      fixture.refUpdate("refs/heads/feature-a", warnSha, ZERO_SHA) +
-        fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA),
-    );
+    const result = await fixture.run(fixture.refUpdate("refs/heads/feature", localSha, ZERO_SHA));
 
     assert.equal(result.status, 0, combinedOutput(result));
+    assert.match(result.stdout, /linting 3 commits\b/);
     assert.match(result.stdout, new RegExp(`⚠ ${warnSha.slice(0, 7)} `));
     assert.match(result.stdout, /subject-max-length/);
-    assert.doesNotMatch(result.stdout, new RegExp(featureBSha.slice(0, 7)));
+    assert.doesNotMatch(result.stdout, new RegExp(shortSha.slice(0, 7)));
     assert.doesNotMatch(result.stdout, /config notice/);
     assert.match(result.stderr, /config notice/);
   });
@@ -542,7 +554,6 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     });
     const signedSha = created.stdout.trim();
     await fixture.git("update-ref", "refs/heads/main", signedSha);
-    await fixture.git("branch", "other", signedSha);
     assert.match(
       await fixture.git("log", "-1", "--format=%B"),
       /No signature/,
@@ -553,12 +564,12 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     const single = await fixture.run(fixture.refUpdate("refs/heads/main", signedSha, parent));
     assert.equal(single.status, 0, combinedOutput(single));
 
-    // two refs force the per-commit path
-    const multiple = await fixture.run(
-      fixture.refUpdate("refs/heads/main", signedSha, parent) +
-        fixture.refUpdate("refs/heads/other", signedSha, ZERO_SHA),
+    // a merge of a published branch forces the per-commit path
+    const perCommit = await fixture.run(
+      fixture.refUpdate("refs/heads/main", await fixture.mergePublished(parent), parent),
     );
-    assert.equal(multiple.status, 0, combinedOutput(multiple));
+    assert.equal(perCommit.status, 0, combinedOutput(perCommit));
+    assert.match(perCommit.stdout, /linting 2 commits\b/);
 
     // `git -c log.showSignature=true push` passes the setting to the hook in
     // GIT_CONFIG_PARAMETERS, which outranks the config file
@@ -578,34 +589,34 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
     const remoteSha = await fixture.sha("origin/main");
     await fixture.git("commit", "--allow-empty", "--allow-empty-message", "-m", "");
     const emptySha = await fixture.sha();
-    await fixture.git("branch", "other");
 
     // a single ref takes the `--from --to` path, where commitlint itself
     // drops blank messages
     const single = await fixture.run(fixture.refUpdate("refs/heads/main", emptySha, remoteSha));
     assert.equal(single.status, 0, combinedOutput(single));
 
-    // two refs force the per-commit path, which must agree
-    const multiple = await fixture.run(
-      fixture.refUpdate("refs/heads/main", emptySha, remoteSha) +
-        fixture.refUpdate("refs/heads/other", emptySha, ZERO_SHA),
+    // a merge of a published branch forces the per-commit path, which must
+    // agree
+    const perCommit = await fixture.run(
+      fixture.refUpdate("refs/heads/main", await fixture.mergePublished(remoteSha), remoteSha),
     );
-    assert.equal(multiple.status, 0, combinedOutput(multiple));
-    assert.doesNotMatch(combinedOutput(multiple), /input\] is required/);
+    assert.equal(perCommit.status, 0, combinedOutput(perCommit));
+    assert.match(perCommit.stdout, /linting 2 commits\b/);
+    assert.doesNotMatch(combinedOutput(perCommit), /input\] is required/);
   });
 
-  it("dedupes commits shared between multiple pushed refs", async (context) => {
+  it("lints commits shared between pushed refs once, in a range per ref", async (context) => {
     const fixture = await createFixture(context);
     await fixture.commit("feat: initial");
     await fixture.push("main");
     await fixture.git("checkout", "-b", "feature-a");
-    const badSha = await fixture.commit("bad commit message");
+    await fixture.commit("bad commit message");
     await fixture.git("checkout", "-b", "feature-b");
     const featureBSha = await fixture.commit("feat: more work");
     await fixture.git("checkout", "-b", "feature-c", "feature-a");
-    const featureCSha = await fixture.commit("feat: other work");
+    const featureCSha = await fixture.commit("another bad message");
 
-    // both branches carry the bad commit, and neither carries all three
+    // both branches carry the first bad commit, and neither carries all three
     const result = await fixture.run(
       fixture.refUpdate("refs/heads/feature-b", featureBSha, ZERO_SHA) +
         fixture.refUpdate("refs/heads/feature-c", featureCSha, ZERO_SHA),
@@ -613,8 +624,34 @@ describe("commitlint-pre-push", { concurrency: os.availableParallelism() }, () =
 
     assert.equal(result.status, 1, combinedOutput(result));
     assert.match(result.stdout, /linting 3 commits\b/);
-    const failureHeaders = result.stderr.match(new RegExp(`✖ ${badSha.slice(0, 7)}`, "g")) ?? [];
-    assert.equal(failureHeaders.length, 1, result.stderr);
+    // each bad commit is reported once
+    assert.equal(combinedOutput(result).match(/type may not be empty/g)?.length, 2, combinedOutput(result));
+    // by the range runs, without the per-commit loop's failure headers
+    assert.doesNotMatch(result.stderr, /✖ [0-9a-f]{7} /);
+  });
+
+  it("lints what no range covers commit by commit", async (context) => {
+    const fixture = await createFixture(context);
+    const baseSha = await fixture.commit("feat: initial");
+    await fixture.push("main");
+    await fixture.git("checkout", "-b", "feature-a");
+    const rangeSha = await fixture.commit("bad commit message");
+    await fixture.git("checkout", "-b", "feature-b", "main");
+    const perCommitSha = await fixture.commit("another bad message");
+    const mergeSha = await fixture.mergePublished(baseSha);
+
+    // feature-a's commit forms a range, feature-b's merge of a published
+    // branch doesn't
+    const result = await fixture.run(
+      fixture.refUpdate("refs/heads/feature-a", rangeSha, ZERO_SHA) +
+        fixture.refUpdate("refs/heads/feature-b", mergeSha, ZERO_SHA),
+    );
+
+    assert.equal(result.status, 1, combinedOutput(result));
+    assert.match(result.stdout, /linting 3 commits\b/);
+    assert.equal(combinedOutput(result).match(/type may not be empty/g)?.length, 2, combinedOutput(result));
+    assert.doesNotMatch(result.stderr, new RegExp(`✖ ${rangeSha.slice(0, 7)} `));
+    assert.match(result.stderr, new RegExp(`✖ ${perCommitSha.slice(0, 7)} another bad message`));
   });
 
   it("lints only the replacement commits on a force push", async (context) => {
